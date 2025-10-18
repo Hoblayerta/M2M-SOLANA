@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "846417924555",
+    "project_id": "mesageapp-14a6a",
+    "storage_bucket": "mesageapp-14a6a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:846417924555:android:1191cfe87112eabb92264e",
+        "android_client_info": {
+          "package_name": "com.matrix.M2M"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCDtEbxSVVe7jdWOZhUqOdN-f9UnGptcEI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

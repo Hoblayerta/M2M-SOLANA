@@ -1,0 +1,411 @@
+import { useState, useEffect, useCallback } from 'react';
+import {
+  transact,
+  Web3MobileWallet
+} from '@solana-mobile/mobile-wallet-adapter-protocol-web3js';
+import {
+  Connection,
+  PublicKey,
+  LAMPORTS_PER_SOL,
+  SystemProgram,
+  Transaction
+} from '@solana/web3.js';
+import { Platform } from 'react-native';
+import { DEFAULT_NETWORK, MWA_CONFIG, FEE_CONFIG } from '../config/walletConfig';
+import { useConnection } from '../components/WalletProvider';
+
+export type WalletConnectionType = 'dynamic' | 'mobile-wallet-adapter' | 'none';
+
+export interface HybridWalletState {
+  isConnected: boolean;
+  address: string | null;
+  isConnecting: boolean;
+  balance: number;
+  connectionType: WalletConnectionType;
+  user?: any; // Dynamic user object
+  canSendMessage: boolean;
+}
+
+/**
+ * Hook híbrido que combina Dynamic (Account Abstraction + Email) con Mobile Wallet Adapter
+ * Permite login con email/social O wallets nativas
+ */
+export const useHybridWallet = () => {
+  const { connection } = useConnection();
+
+  // Dynamic is disabled - only use Mobile Wallet Adapter
+  const primaryWallet = null;
+  const user = null;
+  const setShowAuthFlow = null;
+  const handleLogOut = null;
+
+  const [mobileWalletState, setMobileWalletState] = useState({
+    publicKey: null as PublicKey | null,
+    connected: false,
+  });
+
+  const [balance, setBalance] = useState<number>(0);
+  const [isConnecting, setIsConnecting] = useState(false);
+
+  // Determinar tipo de conexión activa
+  const connectionType: WalletConnectionType =
+    primaryWallet ? 'dynamic' :
+    mobileWalletState.connected ? 'mobile-wallet-adapter' :
+    'none';
+
+  const isConnected = primaryWallet?.connected || mobileWalletState.connected;
+  const address = primaryWallet?.address || mobileWalletState.publicKey?.toBase58() || null;
+
+  // Obtener balance cuando se conecta cualquier wallet
+  useEffect(() => {
+    const getBalance = async () => {
+      if (address && connection) {
+        try {
+          const pubkey = new PublicKey(address);
+          const balance = await connection.getBalance(pubkey);
+          setBalance(balance / LAMPORTS_PER_SOL);
+        } catch (error) {
+          console.error('Error obteniendo balance:', error);
+        }
+      }
+    };
+
+    getBalance();
+  }, [address, connection]);
+
+  // Monitorear estado
+  useEffect(() => {
+    console.log('🔄 Estado de Hybrid Wallet:');
+    console.log('Type:', connectionType);
+    console.log('Address:', address);
+    console.log('Connected:', isConnected);
+    console.log('Balance:', balance, 'SOL');
+    if (user) {
+      console.log('User:', user.email || user.alias);
+    }
+  }, [connectionType, address, isConnected, balance, user]);
+
+  /**
+   * Conectar con Dynamic (Account Abstraction + Email/Social)
+   */
+  const connectWithEmail = useCallback(async () => {
+    if (!setShowAuthFlow) {
+      throw new Error('Dynamic no está configurado. Configurar DYNAMIC_ENVIRONMENT_ID');
+    }
+
+    try {
+      setIsConnecting(true);
+      console.log('📧 Conectando con Dynamic (Email/Social)...');
+      setShowAuthFlow(true);
+    } catch (error) {
+      console.error('❌ Error connecting with Dynamic:', error);
+      throw new Error('Error al conectar con email/social');
+    } finally {
+      setIsConnecting(false);
+    }
+  }, [setShowAuthFlow]);
+
+  /**
+   * Conectar con Mobile Wallet Adapter (wallets nativas)
+   */
+  const connectWithMobileWallet = useCallback(async () => {
+    try {
+      setIsConnecting(true);
+
+      // Check if running on web platform
+      if (Platform.OS === 'web') {
+        console.log('🌐 Web platform detected - checking for wallet extensions');
+
+        // Check for Phantom extension
+        if (typeof window !== 'undefined' && (window as any).phantom?.solana) {
+          const phantom = (window as any).phantom.solana;
+
+          try {
+            console.log('👻 Phantom extension found - connecting...');
+            const response = await phantom.connect();
+
+            if (response.publicKey) {
+              const pubkey = new PublicKey(response.publicKey.toString());
+              setMobileWalletState({
+                publicKey: pubkey,
+                connected: true,
+              });
+              console.log('✅ Phantom connected:', response.publicKey.toString());
+              return;
+            }
+          } catch (error) {
+            console.error('❌ Error connecting to Phantom:', error);
+            throw new Error('Error al conectar con Phantom. Asegúrate de que la extensión esté instalada y desbloqueada.');
+          }
+        }
+
+        // Check for other Solana wallets
+        if (typeof window !== 'undefined' && (window as any).solana) {
+          const solanaWallet = (window as any).solana;
+
+          try {
+            console.log('🔗 Solana wallet found - connecting...');
+            const response = await solanaWallet.connect();
+
+            if (response.publicKey) {
+              const pubkey = new PublicKey(response.publicKey.toString());
+              setMobileWalletState({
+                publicKey: pubkey,
+                connected: true,
+              });
+              console.log('✅ Solana wallet connected:', response.publicKey.toString());
+              return;
+            }
+          } catch (error) {
+            console.error('❌ Error connecting to Solana wallet:', error);
+            throw new Error('Error al conectar con la wallet. Asegúrate de que esté instalada y desbloqueada.');
+          }
+        }
+
+        // No web wallet found
+        throw new Error('No se encontró ninguna wallet de Solana instalada.\\n\\nInstala Phantom u otra extensión de wallet de Solana en tu navegador.');
+      }
+
+      console.log('📱 Conectando con Mobile Wallet Adapter...');
+
+      const result = await transact(async (wallet: Web3MobileWallet) => {
+        const authorization = await wallet.authorize({
+          cluster: MWA_CONFIG.cluster,
+          identity: MWA_CONFIG.appIdentity,
+        });
+
+        console.log('✅ Wallet autorizada:', authorization);
+
+        if (authorization.accounts && authorization.accounts.length > 0) {
+          const firstAccount = authorization.accounts[0];
+          const pubkey = new PublicKey(firstAccount.address);
+          setMobileWalletState({
+            publicKey: pubkey,
+            connected: true,
+          });
+          console.log('🔑 Address:', firstAccount.address);
+        }
+
+        return authorization;
+      });
+
+    } catch (error: any) {
+      console.error('❌ Error al conectar wallet:', error);
+      setMobileWalletState({ publicKey: null, connected: false });
+
+      if (error.name === 'SolanaMobileWalletAdapterError') {
+        if (error.message?.includes('Found no installed wallet') ||
+            error.message?.includes('Failed to connect to the wallet websocket')) {
+
+          throw new Error('No hay wallets compatibles instaladas.\n\nInstala Phantom, Backpack, u otra wallet Solana desde Play Store.');
+        }
+      }
+
+      throw error;
+    } finally {
+      setIsConnecting(false);
+    }
+  }, []);
+
+  /**
+   * Desconectar cualquier wallet activa
+   */
+  const disconnect = useCallback(async () => {
+    try {
+      console.log('🔌 Desconectando wallet...');
+
+      if (primaryWallet && handleLogOut) {
+        // Desconectar Dynamic
+        await handleLogOut();
+      }
+
+      if (mobileWalletState.connected) {
+        // Desconectar wallet web o Mobile Wallet Adapter
+        if (Platform.OS === 'web') {
+          // Desconectar wallet web si es posible
+          if (typeof window !== 'undefined' && (window as any).phantom?.solana) {
+            try {
+              await (window as any).phantom.solana.disconnect();
+            } catch (e) {
+              console.log('Phantom disconnect not supported');
+            }
+          }
+          if (typeof window !== 'undefined' && (window as any).solana) {
+            try {
+              await (window as any).solana.disconnect();
+            } catch (e) {
+              console.log('Solana wallet disconnect not supported');
+            }
+          }
+        }
+        setMobileWalletState({ publicKey: null, connected: false });
+      }
+
+      setBalance(0);
+      console.log('✅ Wallet desconectada');
+    } catch (error) {
+      console.error('❌ Error al desconectar:', error);
+      throw new Error('Error al desconectar wallet');
+    }
+  }, [primaryWallet, mobileWalletState.connected, handleLogOut]);
+
+  /**
+   * Enviar transacción (funciona con ambos tipos de wallet)
+   */
+  const sendTransaction = useCallback(async (
+    recipientAddress: string,
+    amount: number // en SOL
+  ) => {
+    if (!isConnected || !address) {
+      throw new Error('Wallet no conectada');
+    }
+
+    try {
+      console.log('💸 Enviando transacción...');
+      console.log('From:', address);
+      console.log('To:', recipientAddress);
+      console.log('Amount:', amount, 'SOL');
+
+      const fromPubkey = new PublicKey(address);
+      const toPubkey = new PublicKey(recipientAddress);
+      const lamports = amount * LAMPORTS_PER_SOL;
+
+      if (primaryWallet) {
+        // Usar Dynamic para firmar
+        console.log('📧 Firmando con Dynamic...');
+
+        const transaction = new Transaction().add(
+          SystemProgram.transfer({
+            fromPubkey,
+            toPubkey,
+            lamports,
+          })
+        );
+
+        // Dynamic maneja la firma automáticamente
+        const signature = await primaryWallet.connector.signAndSendTransaction(transaction);
+        console.log('✅ Transacción enviada via Dynamic:', signature);
+        return { signature };
+
+      } else if (mobileWalletState.connected) {
+        // Check if it's a web wallet or mobile wallet adapter
+        if (Platform.OS === 'web') {
+          console.log('🌐 Firmando con wallet web...');
+
+          const transaction = new Transaction().add(
+            SystemProgram.transfer({
+              fromPubkey,
+              toPubkey,
+              lamports,
+            })
+          );
+
+          // Get recent blockhash
+          const { blockhash } = await connection.getLatestBlockhash();
+          transaction.recentBlockhash = blockhash;
+          transaction.feePayer = fromPubkey;
+
+          let signedTransaction;
+
+          // Try Phantom first
+          if (typeof window !== 'undefined' && (window as any).phantom?.solana) {
+            const phantom = (window as any).phantom.solana;
+            signedTransaction = await phantom.signAndSendTransaction(transaction);
+            console.log('✅ Transacción enviada via Phantom:', signedTransaction.signature);
+            return { signature: signedTransaction.signature };
+          }
+
+          // Try generic Solana wallet
+          if (typeof window !== 'undefined' && (window as any).solana) {
+            const solanaWallet = (window as any).solana;
+            signedTransaction = await solanaWallet.signAndSendTransaction(transaction);
+            console.log('✅ Transacción enviada via Solana wallet:', signedTransaction.signature);
+            return { signature: signedTransaction.signature };
+          }
+
+          throw new Error('No se pudo firmar la transacción con la wallet web');
+        } else {
+          // Mobile Wallet Adapter para firmar
+          console.log('📱 Firmando con Mobile Wallet...');
+
+          const signature = await transact(async (wallet: Web3MobileWallet) => {
+            const transaction = new Transaction().add(
+              SystemProgram.transfer({
+                fromPubkey,
+                toPubkey,
+                lamports,
+              })
+            );
+
+            const signedTransaction = await wallet.signAndSendTransactions({
+              transactions: [transaction],
+            });
+
+            return signedTransaction[0];
+          });
+
+          console.log('✅ Transacción enviada via MWA:', signature);
+          return { signature };
+        }
+      }
+
+      throw new Error('No hay wallet conectada para firmar');
+
+    } catch (error) {
+      console.error('❌ Error enviando transacción:', error);
+      throw error;
+    }
+  }, [isConnected, address, primaryWallet, mobileWalletState.connected, connection]);
+
+  /**
+   * Función helper para formatear SOL
+   */
+  const formatSol = useCallback((amount: number) => {
+    return `${amount.toFixed(4)} SOL`;
+  }, []);
+
+  /**
+   * Refrescar balance
+   */
+  const refreshBalance = useCallback(async () => {
+    if (address && connection) {
+      try {
+        const pubkey = new PublicKey(address);
+        const balance = await connection.getBalance(pubkey);
+        setBalance(balance / LAMPORTS_PER_SOL);
+      } catch (error) {
+        console.error('Error refreshing balance:', error);
+      }
+    }
+  }, [address, connection]);
+
+  return {
+    // Estado
+    isConnected,
+    address,
+    isConnecting,
+    balance,
+    connectionType,
+    user,
+    canSendMessage: isConnected && balance > FEE_CONFIG.messageFee,
+
+    // Funciones de conexión
+    connectWithEmail,
+    connectWithMobileWallet,
+    disconnect,
+
+    // Funciones de transacción
+    sendTransaction,
+
+    // Helpers
+    formatSol,
+    refreshBalance,
+
+    // Información adicional
+    networkInfo: {
+      name: DEFAULT_NETWORK.name,
+      currency: 'SOL',
+      explorer: DEFAULT_NETWORK.explorerUrl,
+    },
+  };
+};
