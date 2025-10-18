@@ -135,7 +135,7 @@ We're building the future of messaging together! Check out our [Contributing Gui
 
 - **Discord**: [Join our community](https://discord.gg/m2msolana)
 - **Twitter**: [@M2MSolana](https://twitter.com/M2MSolana)
-- **Telegram**: [Development Chat](https://t.me/M2MSolana)
+- **DEVNET**: [EVIDENCE OF DEPLOY]((https://solscan.io/account/Dw8rci5tm5SFKdyqfor9Qka1vKLgfyiYF3jyWyoSkmRq?cluster=devnet))
 
 ---
 
