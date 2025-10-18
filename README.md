@@ -136,7 +136,7 @@ We're building the future of messaging together! Check out our [Contributing Gui
 - **Discord**: [Join our community](https://discord.gg/m2msolana)
 - **Twitter**: [@M2MSolana](https://twitter.com/M2MSolana)
 - **DEVNET**: [EVIDENCE OF DEPLOY]((https://solscan.io/account/Dw8rci5tm5SFKdyqfor9Qka1vKLgfyiYF3jyWyoSkmRq?cluster=devnet))
-
+https://solscan.io/account/Dw8rci5tm5SFKdyqfor9Qka1vKLgfyiYF3jyWyoSkmRq?cluster=devnet
 ---
 
 **Built with ❤️ on Solana | Making Web3 messaging accessible to everyone**
